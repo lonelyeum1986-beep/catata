@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { db } from '@/lib/db';
+import { parseBackup, settingsForExport } from '@/lib/backup';
 import type {
   AppLanguage,
   BookSkinId,
@@ -27,7 +28,7 @@ interface SettingsModuleProps {
   ownerName: string;
   ownerBio: string;
   ownerTagline: string;
-  ownerPin: string;
+  hasPin: boolean;
   language: AppLanguage;
   noteFontSize: NoteFontSize;
   handwriting: boolean;
@@ -37,7 +38,8 @@ interface SettingsModuleProps {
     ownerName: string;
     ownerBio: string;
     ownerTagline: string;
-    ownerPin: string;
+    /** undefined = keep current PIN, null = remove PIN, string = set new PIN */
+    ownerPin?: string | null;
   }) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onChangeFontSize: (size: NoteFontSize) => void;
@@ -89,7 +91,7 @@ export default function SettingsModule({
   ownerName,
   ownerBio,
   ownerTagline,
-  ownerPin,
+  hasPin,
   language,
   noteFontSize,
   handwriting,
@@ -106,7 +108,8 @@ export default function SettingsModule({
   const [nameInput, setNameInput] = useState<string>(ownerName);
   const [bioInput, setBioInput] = useState<string>(ownerBio);
   const [taglineInput, setTaglineInput] = useState<string>(ownerTagline);
-  const [pinInput, setPinInput] = useState<string>(ownerPin);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [removePin, setRemovePin] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState<boolean>(false);
   const [backupNotice, setBackupNotice] = useState<string>('');
   const [ctaFeedback, setCtaFeedback] = useState<string>('');
@@ -116,11 +119,17 @@ export default function SettingsModule({
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     onUpdateProfile({
-      ownerName: nameInput.trim() || 'Ahmad S.',
+      ownerName: nameInput.trim(),
       ownerBio: bioInput.trim() || 'Offline-First Ready',
       ownerTagline: taglineInput.trim() || 'Your Pocket. Your Space.',
-      ownerPin: pinInput.trim(),
+      ownerPin: removePin
+        ? null
+        : pinInput.trim()
+          ? pinInput.trim()
+          : undefined,
     });
+    setPinInput('');
+    setRemovePin(false);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2200);
   };
@@ -139,7 +148,7 @@ export default function SettingsModule({
       notes,
       tasks,
       categories,
-      settings,
+      settings: settingsForExport(settings),
     };
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -166,11 +175,7 @@ export default function SettingsModule({
 
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text);
-
-      if (!Array.isArray(parsed.notes) || !Array.isArray(parsed.tasks)) {
-        throw new Error('Format file tidak sesuai');
-      }
+      const parsed = parseBackup(text);
 
       await db.transaction(
         'rw',
@@ -181,12 +186,13 @@ export default function SettingsModule({
         async () => {
           await db.notes.clear();
           await db.tasks.clear();
-          if (Array.isArray(parsed.categories) && parsed.categories.length > 0) {
+          if (parsed.categories.length > 0) {
             await db.categories.clear();
             await db.categories.bulkAdd(parsed.categories);
           }
-          if (Array.isArray(parsed.settings) && parsed.settings.length > 0) {
-            await db.settings.clear();
+          if (parsed.settings.length > 0) {
+            // Keep device-local settings (including the PIN hash) intact:
+            // only overwrite the keys the backup is allowed to carry.
             await db.settings.bulkPut(parsed.settings);
           }
           await db.notes.bulkAdd(parsed.notes);
@@ -326,13 +332,41 @@ export default function SettingsModule({
                 </label>
                 <input
                   type="password"
+                  autoComplete="new-password"
                   maxLength={8}
                   value={pinInput}
+                  disabled={removePin}
                   onChange={(e) => setPinInput(e.target.value)}
-                  placeholder={isId ? 'Kosongkan jika tanpa PIN' : 'Leave blank for no PIN'}
-                  className="w-full text-xs px-2.5 py-1.5 rounded-md border bg-transparent focus:outline-none"
+                  placeholder={
+                    hasPin
+                      ? isId
+                        ? 'Kosongkan jika PIN tidak diubah'
+                        : 'Leave blank to keep current PIN'
+                      : isId
+                        ? 'Isi untuk memasang PIN'
+                        : 'Fill in to set a PIN'
+                  }
+                  className="w-full text-xs px-2.5 py-1.5 rounded-md border bg-transparent focus:outline-none disabled:opacity-50"
                   style={{ borderColor: 'var(--notebook-line)' }}
                 />
+                {hasPin && (
+                  <label className="flex items-center gap-1.5 mt-1 text-[11px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={removePin}
+                      onChange={(e) => setRemovePin(e.target.checked)}
+                    />
+                    <span>{isId ? 'Hapus PIN saat ini' : 'Remove current PIN'}</span>
+                  </label>
+                )}
+                <p
+                  className="text-[10px] mt-1 leading-snug"
+                  style={{ color: 'var(--soft-graphite)' }}
+                >
+                  {isId
+                    ? 'PIN hanya kunci sampul, bukan enkripsi data. PIN tidak ikut file backup.'
+                    : 'The PIN is a cover lock, not data encryption. It is never included in backups.'}
+                </p>
               </div>
             </div>
 
@@ -711,8 +745,8 @@ export default function SettingsModule({
                     className="text-[11px]"
                     style={{ color: 'var(--soft-graphite)' }}
                   >
-                    Dijilid dengan sabar, dicetak di HP kamu.
-                    2026 Catata Studio. All rights reserved.
+                    Dijilid dengan sabar, dicetak di HP kamu. ©{' '}
+                    {new Date().getFullYear()} Catata. MIT License.
                   </p>
                 </div>
               </div>

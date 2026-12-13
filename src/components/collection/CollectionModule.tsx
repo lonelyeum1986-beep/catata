@@ -50,7 +50,9 @@ export default function CollectionModule({
   };
 
   useEffect(() => {
-    loadData();
+    // Load from IndexedDB (external system) on mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData();
   }, []);
 
   const handleAddCategory = async (e: React.FormEvent) => {

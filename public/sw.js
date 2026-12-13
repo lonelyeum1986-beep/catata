@@ -1,5 +1,14 @@
-const CACHE_NAME = 'catata-pocket-v1';
-const CORE_ASSETS = ['/', '/manifest.webmanifest', '/icon.svg'];
+// Bump CACHE_NAME whenever the caching strategy or core assets change.
+// Static assets use stale-while-revalidate so deploys reach users without
+// waiting for a cache-version bump.
+const CACHE_NAME = 'catata-pocket-v2';
+const CORE_ASSETS = [
+  '/',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -28,13 +37,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigasi halaman: Network-first dengan fallback cache saat offline
+  // Page navigations: network-first, cached page as offline fallback.
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
           return response;
         })
         .catch(async () => {
@@ -45,17 +56,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Aset statis: Cache-first agar cepat dan hemat kuota
+  // Static assets: stale-while-revalidate. Serve the cache immediately,
+  // refresh it in the background so the next visit gets the new deploy.
   event.respondWith(
     caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response && response.status === 200) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      });
+      const network = fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || network;
     })
   );
 });

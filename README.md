@@ -6,7 +6,7 @@ Aplikasi buku saku digital *offline-first* (PWA) dengan nuansa kertas hangat dan
 
 ## Fitur Utama
 
-- **Sampul Buku Fisik Interaktif:** Dilengkapi efek tulang punggung buku, tumpukan tepi halaman, karet pengikat, pilihan 5 warna *skin* sampul, serta opsi kunci PIN pribadi.
+- **Sampul Buku Fisik Interaktif:** Dilengkapi efek tulang punggung buku, tumpukan tepi halaman, karet pengikat, pilihan 5 warna *skin* sampul, serta opsi kunci PIN sampul.
 - **Today Spread:** Fokus harian (*Daily Focus*), daftar tugas interaktif dengan indikator progres mingguan, serta *Quick Note* bertekstur kertas kraft.
 - **Notes Editor Lengkap:** Mendukung 5 permukaan kertas (*Ruled*, *Dotted*, *Grid*, *Blank*, *Kraft*), format teks (*Bold*, *Italic*, *Underline*, daftar poin/angka), penyisipan gambar/foto lokal, *Pin*, *Favorite*, dan *Archive*.
 - **Weekly Planner:** Perencanaan agenda mingguan dari Senin hingga Minggu yang tersimpan otomatis.
@@ -21,3 +21,25 @@ Aplikasi buku saku digital *offline-first* (PWA) dengan nuansa kertas hangat dan
 - **Database Lokal:** Dexie.js (IndexedDB)
 - **Offline & Installable:** Web App Manifest & Service Worker (PWA)
 - **Hosting:** Vercel
+## Keamanan & Privasi
+
+- Seluruh data tersimpan lokal di IndexedDB perangkat; tidak ada server atau akun.
+- PIN sampul adalah kunci tampilan untuk pemakaian kasual, **bukan enkripsi data**.
+  PIN disimpan sebagai hash PBKDF2 + salt (tidak pernah plain text), dibatasi
+  percobaannya, dan **tidak pernah ikut file backup JSON**.
+- File backup yang di-import divalidasi ketat dan HTML catatan disanitasi
+  (DOMPurify) sebelum ditampilkan.
+
+## Pengembangan
+
+```bash
+npm install
+npm run dev     # server pengembangan
+npm run lint    # ESLint
+npm test        # unit test (Vitest)
+npm run build   # build produksi
+```
+
+## Lisensi
+
+[MIT](LICENSE)

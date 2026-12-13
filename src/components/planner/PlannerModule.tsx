@@ -10,6 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '@/lib/db';
+import {
+  addDays,
+  mondayOfWeek,
+  nowTimestamp,
+  toISODate,
+  weekRangeLabel,
+} from '@/lib/dates';
 import type { TaskItem } from '@/types/notebook';
 
 interface DayColumn {
@@ -23,37 +30,24 @@ function buildWeekDays(weekOffset: number): {
   days: DayColumn[];
   rangeLabel: string;
 } {
-  const baseMonday = new Date(2026, 10, 16 + weekOffset * 7);
+  const baseMonday = addDays(mondayOfWeek(new Date()), weekOffset * 7);
+  const todayISO = toISODate(new Date());
   const shortNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const days: DayColumn[] = [];
 
   for (let i = 0; i < 7; i++) {
-    const d = new Date(baseMonday);
-    d.setDate(baseMonday.getDate() + i);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    const dateISO = `${yyyy}-${mm}-${dd}`;
+    const d = addDays(baseMonday, i);
+    const dateISO = toISODate(d);
 
     days.push({
       dateISO,
-      dayNum: dd,
+      dayNum: String(d.getDate()).padStart(2, '0'),
       dayShort: shortNames[i],
-      isToday: dateISO === '2026-11-19',
+      isToday: dateISO === todayISO,
     });
   }
 
-  const first = new Date(baseMonday);
-  const last = new Date(baseMonday);
-  last.setDate(baseMonday.getDate() + 6);
-
-  const monthFormatter = new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
-  const rangeLabel = `${first.getDate()} – ${last.getDate()} ${monthFormatter.format(last)}`;
-
-  return { days, rangeLabel };
+  return { days, rangeLabel: weekRangeLabel(baseMonday) };
 }
 
 export default function PlannerModule() {
@@ -98,7 +92,9 @@ export default function PlannerModule() {
   };
 
   useEffect(() => {
-    loadWeekData();
+    // Load from IndexedDB (external system) when the visible week changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadWeekData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekOffset]);
 
@@ -121,7 +117,7 @@ export default function PlannerModule() {
       done: false,
       dayKey: dateISO,
       priority: draftPriority,
-      createdAt: Date.now(),
+      createdAt: nowTimestamp(),
     };
     const id = await db.tasks.add(newItem);
     setWeekTasks((prev) => [...prev, { ...newItem, id: Number(id) }]);

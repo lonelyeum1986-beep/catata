@@ -16,6 +16,8 @@ import {
   Lock,
 } from 'lucide-react';
 import { db, initializeDefaultData } from '@/lib/db';
+import { hashPin, verifyPin } from '@/lib/security';
+import { mondayOfWeek, weekRangeLabel } from '@/lib/dates';
 import type {
   AppLanguage,
   BookSkinId,
@@ -60,12 +62,12 @@ export default function NotebookShell() {
   const [darkMode, setDarkMode] = useState<boolean>(false);
 
   // Preferensi Profil, Bahasa, Ukuran Font, & Skin Sampul
-  const [ownerName, setOwnerName] = useState<string>('Ahmad S.');
+  const [ownerName, setOwnerName] = useState<string>('');
   const [ownerBio, setOwnerBio] = useState<string>('Offline-First Ready');
   const [ownerTagline, setOwnerTagline] = useState<string>(
     'Your Pocket. Your Space.'
   );
-  const [ownerPin, setOwnerPin] = useState<string>('');
+  const [ownerPinHash, setOwnerPinHash] = useState<string>('');
   const [language, setLanguage] = useState<AppLanguage>('id');
   const [noteFontSize, setNoteFontSize] = useState<NoteFontSize>('md');
   const [bookSkin, setBookSkin] = useState<BookSkinId>('leather');
@@ -126,6 +128,7 @@ export default function NotebookShell() {
         sOwnerBio,
         sOwnerTagline,
         sOwnerPin,
+        sOwnerPinHash,
         sLang,
         sFontSize,
         sSkin,
@@ -136,6 +139,7 @@ export default function NotebookShell() {
         db.settings.get('ownerBio'),
         db.settings.get('ownerTagline'),
         db.settings.get('ownerPin'),
+        db.settings.get('ownerPinHash'),
         db.settings.get('language'),
         db.settings.get('noteFontSize'),
         db.settings.get('bookSkin'),
@@ -161,7 +165,15 @@ export default function NotebookShell() {
       if (sOwnerName) setOwnerName(sOwnerName.value);
       if (sOwnerBio) setOwnerBio(sOwnerBio.value);
       if (sOwnerTagline) setOwnerTagline(sOwnerTagline.value);
-      if (sOwnerPin) setOwnerPin(sOwnerPin.value);
+      if (sOwnerPinHash?.value) {
+        setOwnerPinHash(sOwnerPinHash.value);
+      } else if (sOwnerPin?.value) {
+        // Migrate a legacy plain-text PIN to a salted hash, then erase it.
+        const migrated = await hashPin(sOwnerPin.value);
+        await db.settings.put({ key: 'ownerPinHash', value: migrated });
+        await db.settings.delete('ownerPin');
+        setOwnerPinHash(migrated);
+      }
       if (sLang?.value === 'en' || sLang?.value === 'id') {
         setLanguage(sLang.value);
       }
@@ -201,18 +213,32 @@ export default function NotebookShell() {
     ownerName: string;
     ownerBio: string;
     ownerTagline: string;
-    ownerPin: string;
+    /** undefined = keep current PIN, null = remove PIN, string = set new PIN */
+    ownerPin?: string | null;
   }) => {
     setOwnerName(data.ownerName);
     setOwnerBio(data.ownerBio);
     setOwnerTagline(data.ownerTagline);
-    setOwnerPin(data.ownerPin);
     await db.settings.bulkPut([
       { key: 'ownerName', value: data.ownerName },
       { key: 'ownerBio', value: data.ownerBio },
       { key: 'ownerTagline', value: data.ownerTagline },
-      { key: 'ownerPin', value: data.ownerPin },
     ]);
+    if (data.ownerPin === null) {
+      setOwnerPinHash('');
+      await db.settings.delete('ownerPinHash');
+      await db.settings.delete('ownerPin');
+    } else if (typeof data.ownerPin === 'string' && data.ownerPin) {
+      const hashed = await hashPin(data.ownerPin);
+      setOwnerPinHash(hashed);
+      await db.settings.put({ key: 'ownerPinHash', value: hashed });
+      await db.settings.delete('ownerPin');
+    }
+  };
+
+  const handleVerifyPin = async (pin: string): Promise<boolean> => {
+    if (!ownerPinHash) return true;
+    return verifyPin(pin, ownerPinHash);
   };
 
   const handleChangeLanguage = async (lang: AppLanguage) => {
@@ -290,7 +316,8 @@ export default function NotebookShell() {
         ownerTagline={ownerTagline}
         bookSkin={bookSkin}
         language={language}
-        savedPin={ownerPin}
+        hasPin={Boolean(ownerPinHash)}
+        onVerifyPin={handleVerifyPin}
         onOpenBook={() => setIsBookOpen(true)}
       />
     );
@@ -307,15 +334,16 @@ export default function NotebookShell() {
     .toUpperCase()
     .slice(0, 2);
 
-  const weeklyBars = [
-    { day: 'Mon', pct: 85, color: 'var(--faded-blue)' },
-    { day: 'Tue', pct: 75, color: 'var(--faded-blue)' },
-    { day: 'Wed', pct: 65, color: 'var(--muted-olive)' },
-    { day: 'Thu', pct: progressPct, color: 'var(--terracotta)', isToday: true },
-    { day: 'Fri', pct: 35, color: 'var(--kraft-brown)' },
-    { day: 'Sat', pct: 20, color: 'var(--faded-blue)' },
-    { day: 'Sun', pct: 10, color: 'var(--notebook-line)' },
-  ];
+  const todayIndex = (new Date().getDay() + 6) % 7; // Monday = 0
+  const weeklyBars = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(
+    (day, index) => ({
+      day,
+      pct: index === todayIndex ? progressPct : 0,
+      color:
+        index === todayIndex ? 'var(--terracotta)' : 'var(--notebook-line)',
+      isToday: index === todayIndex,
+    })
+  );
 
   const isId = language === 'id';
 
@@ -344,7 +372,15 @@ export default function NotebookShell() {
                 className="text-[11px] mt-0.5"
                 style={{ color: 'var(--soft-graphite)' }}
               >
-                {isId ? `Halo, ${ownerName}` : `Hi, ${ownerName}`} • 19 Nov 2026
+                {isId
+                  ? `Halo, ${ownerName || 'Pengguna Catata'}`
+                  : `Hi, ${ownerName || 'Catata User'}`}{' '}
+                •{' '}
+                {new Date().toLocaleDateString(isId ? 'id-ID' : 'en-US', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })}
               </p>
             </div>
 
@@ -572,10 +608,12 @@ export default function NotebookShell() {
                   color: '#FAF7EF',
                 }}
               >
-                {initials || 'AS'}
+                {initials || 'C.'}
               </div>
               <div className="leading-tight min-w-0">
-                <p className="text-xs font-semibold truncate">{ownerName}</p>
+                <p className="text-xs font-semibold truncate">
+                  {ownerName || (isId ? 'Pengguna Catata' : 'Catata User')}
+                </p>
                 <p
                   className="text-[10px] flex items-center gap-1 truncate"
                   style={{ color: 'var(--faded-blue)' }}
@@ -614,10 +652,17 @@ export default function NotebookShell() {
                           className="text-[11px] uppercase tracking-[0.18em] font-semibold"
                           style={{ color: 'var(--soft-graphite)' }}
                         >
-                          THURSDAY
+                          {new Date()
+                            .toLocaleDateString(isId ? 'id-ID' : 'en-US', {
+                              weekday: 'long',
+                            })
+                            .toUpperCase()}
                         </p>
                         <h2 className="font-display text-2xl sm:text-[26px] font-bold mt-0.5">
-                          19 November 2026
+                          {new Date().toLocaleDateString(
+                            isId ? 'id-ID' : 'en-US',
+                            { day: 'numeric', month: 'long', year: 'numeric' }
+                          )}
                         </h2>
                       </div>
 
@@ -799,7 +844,7 @@ export default function NotebookShell() {
                           className="text-xs mt-0.5"
                           style={{ color: 'var(--soft-graphite)' }}
                         >
-                          16 – 22 November 2026
+                          {weekRangeLabel(mondayOfWeek(new Date()))}
                         </p>
                       </div>
 
@@ -930,7 +975,7 @@ export default function NotebookShell() {
                   ownerName={ownerName}
                   ownerBio={ownerBio}
                   ownerTagline={ownerTagline}
-                  ownerPin={ownerPin}
+                  hasPin={Boolean(ownerPinHash)}
                   language={language}
                   noteFontSize={noteFontSize}
                   handwriting={handwriting}

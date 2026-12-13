@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, ArrowRight, Lock } from 'lucide-react';
 import type { AppLanguage, BookSkinId } from '@/types/notebook';
 
@@ -9,7 +9,8 @@ interface BookCoverLoginProps {
   ownerTagline: string;
   bookSkin: BookSkinId;
   language: AppLanguage;
-  savedPin?: string;
+  hasPin?: boolean;
+  onVerifyPin?: (pin: string) => Promise<boolean>;
   onOpenBook: () => void;
 }
 
@@ -18,17 +19,50 @@ export default function BookCoverLogin({
   ownerTagline,
   bookSkin,
   language,
-  savedPin = '',
+  hasPin = false,
+  onVerifyPin,
   onOpenBook,
 }: BookCoverLoginProps) {
   const [isOpening, setIsOpening] = useState<boolean>(false);
   const [pinInput, setPinInput] = useState<string>('');
   const [pinError, setPinError] = useState<boolean>(false);
+  const [failedAttempts, setFailedAttempts] = useState<number>(0);
+  const [lockSecondsLeft, setLockSecondsLeft] = useState<number>(0);
+  const lockTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const triggerOpenAnimation = () => {
-    if (savedPin && pinInput.trim() !== savedPin.trim()) {
-      setPinError(true);
-      return;
+  useEffect(
+    () => () => {
+      if (lockTimerRef.current) clearInterval(lockTimerRef.current);
+    },
+    []
+  );
+
+  const startLockout = () => {
+    setLockSecondsLeft(30);
+    if (lockTimerRef.current) clearInterval(lockTimerRef.current);
+    lockTimerRef.current = setInterval(() => {
+      setLockSecondsLeft((prev) => {
+        if (prev <= 1) {
+          if (lockTimerRef.current) clearInterval(lockTimerRef.current);
+          setFailedAttempts(0);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const triggerOpenAnimation = async () => {
+    if (lockSecondsLeft > 0) return;
+    if (hasPin) {
+      const ok = onVerifyPin ? await onVerifyPin(pinInput.trim()) : false;
+      if (!ok) {
+        const attempts = failedAttempts + 1;
+        setFailedAttempts(attempts);
+        setPinError(true);
+        if (attempts >= 5) startLockout();
+        return;
+      }
     }
     setPinError(false);
     setIsOpening(true);
@@ -39,7 +73,7 @@ export default function BookCoverLogin({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    triggerOpenAnimation();
+    void triggerOpenAnimation();
   };
 
   return (
@@ -142,15 +176,15 @@ export default function BookCoverLogin({
                 : 'This Pocket Book Belongs To'}
             </p>
             <h2 className="font-display text-2xl font-bold mt-1">
-              {ownerName || 'Ahmad S.'}
+              {ownerName || (language === 'id' ? 'Pengguna Catata' : 'Catata User')}
             </h2>
             <p
               className="font-note-content mt-2"
               style={{ color: 'var(--soft-graphite)' }}
             >
               {language === 'id'
-                ? `Halo ${ownerName || 'Ahmad S.'}, semua catatan dan rencanamu tersimpan rapi di dalam.`
-                : `Welcome back, ${ownerName || 'Ahmad S.'}. Your notes and plans are safely kept inside.`}
+                ? `Halo ${ownerName || 'Pengguna Catata'}, semua catatan dan rencanamu tersimpan rapi di dalam.`
+                : `Welcome back, ${ownerName || 'Catata User'}. Your notes and plans are safely kept inside.`}
             </p>
           </div>
         </div>
@@ -160,12 +194,14 @@ export default function BookCoverLogin({
           onSubmit={handleSubmit}
           className="relative z-10 pl-7 pr-8 pb-2 space-y-3"
         >
-          {savedPin && (
+          {hasPin && (
             <div>
               <div className="relative">
                 <Lock className="w-3.5 h-3.5 absolute left-3 top-3 text-[#FAF7EF]/70" />
                 <input
                   type="password"
+                  autoComplete="current-password"
+                  disabled={lockSecondsLeft > 0}
                   maxLength={8}
                   value={pinInput}
                   onChange={(e) => {
@@ -180,19 +216,27 @@ export default function BookCoverLogin({
                   className="w-full text-xs sm:text-sm pl-9 pr-3 py-2.5 rounded-xl bg-black/25 border border-white/20 text-[#FAF7EF] placeholder:text-[#FAF7EF]/55 focus:outline-none"
                 />
               </div>
-              {pinError && (
+              {lockSecondsLeft > 0 ? (
                 <p className="text-[11px] text-[#FFD2C9] mt-1">
                   {language === 'id'
-                    ? 'PIN belum sesuai, silakan coba lagi.'
-                    : 'Incorrect PIN, please try again.'}
+                    ? `Terlalu banyak percobaan. Coba lagi dalam ${lockSecondsLeft} detik.`
+                    : `Too many attempts. Try again in ${lockSecondsLeft} seconds.`}
                 </p>
+              ) : (
+                pinError && (
+                  <p className="text-[11px] text-[#FFD2C9] mt-1">
+                    {language === 'id'
+                      ? 'PIN belum sesuai, silakan coba lagi.'
+                      : 'Incorrect PIN, please try again.'}
+                  </p>
+                )
               )}
             </div>
           )}
 
           <button
             type="submit"
-            disabled={isOpening}
+            disabled={isOpening || lockSecondsLeft > 0}
             className="w-full py-3.5 px-5 rounded-xl font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg transition-transform active:scale-[0.98] cursor-pointer"
             style={{
               backgroundColor: 'var(--warm-ivory)',

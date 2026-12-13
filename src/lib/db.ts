@@ -5,6 +5,7 @@ import type {
   TaskItem,
   UserSetting,
 } from '@/types/notebook';
+import { addDays, mondayOfWeek, toISODate } from './dates';
 
 const db = new Dexie('CatataPocketDB') as Dexie & {
   tasks: EntityTable<TaskItem, 'id'>;
@@ -23,9 +24,23 @@ db.version(2).stores({
 export async function initializeDefaultData() {
   if (typeof window === 'undefined') return;
 
-  // 1. Seed tugas Today jika kosong
-  const todayCount = await db.tasks.where('dayKey').equals('today').count();
-  if (todayCount === 0) {
+  // Seed sample content exactly once. After that, empty tables stay empty:
+  // deleting every note/task must not resurrect the examples on next launch.
+  const seeded = await db.settings.get('seededV1');
+  if (seeded) return;
+
+  const [existingNotes, existingTasks, existingCategories] = await Promise.all([
+    db.notes.count(),
+    db.tasks.count(),
+    db.categories.count(),
+  ]);
+  const isFreshInstall =
+    existingNotes === 0 && existingTasks === 0 && existingCategories === 0;
+
+  if (isFreshInstall) {
+  // 1. Seed tugas Today
+  {
+
     await db.tasks.bulkAdd([
       {
         text: 'Finish landing page & UI concept',
@@ -65,56 +80,57 @@ export async function initializeDefaultData() {
     ]);
   }
 
-  // 2. Seed jadwal contoh Weekly Planner (Minggu 16 - 22 Nov 2026)
-  const monCount = await db.tasks.where('dayKey').equals('2026-11-16').count();
-  if (monCount === 0) {
+  // 2. Seed jadwal contoh Weekly Planner untuk minggu berjalan (Senin-Minggu)
+  const monday = mondayOfWeek(new Date());
+  const weekDay = (offset: number) => toISODate(addDays(monday, offset));
+  {
     await db.tasks.bulkAdd([
       {
         text: 'Design meeting & konsep buku saku',
         done: true,
-        dayKey: '2026-11-16',
+        dayKey: weekDay(0),
         priority: 'high',
         createdAt: Date.now() - 9000,
       },
       {
         text: 'Client review & update palet warna',
         done: true,
-        dayKey: '2026-11-17',
+        dayKey: weekDay(1),
         priority: 'medium',
         createdAt: Date.now() - 8000,
       },
       {
         text: 'Workout 30 mins',
         done: true,
-        dayKey: '2026-11-18',
+        dayKey: weekDay(2),
         priority: 'medium',
         createdAt: Date.now() - 7000,
       },
       {
         text: 'Rakit modul Notes, Planner & Collection',
         done: false,
-        dayKey: '2026-11-19',
+        dayKey: weekDay(3),
         priority: 'high',
         createdAt: Date.now() - 6000,
       },
       {
         text: 'Uji coba offline mode & backup catatan',
         done: false,
-        dayKey: '2026-11-20',
+        dayKey: weekDay(4),
         priority: 'medium',
         createdAt: Date.now() - 5000,
       },
       {
         text: 'Grocery shopping & beli biji kopi',
         done: false,
-        dayKey: '2026-11-21',
+        dayKey: weekDay(5),
         priority: 'low',
         createdAt: Date.now() - 4000,
       },
       {
         text: 'Rest & Reflect evaluasi mingguan',
         done: false,
-        dayKey: '2026-11-22',
+        dayKey: weekDay(6),
         priority: 'low',
         createdAt: Date.now() - 3000,
       },
@@ -122,8 +138,7 @@ export async function initializeDefaultData() {
   }
 
   // 3. Seed kategori default Collection
-  const catCount = await db.categories.count();
-  if (catCount === 0) {
+  {
     await db.categories.bulkAdd([
       {
         name: 'Personal',
@@ -158,9 +173,8 @@ export async function initializeDefaultData() {
     ]);
   }
 
-  // 4. Seed catatan awal jika kosong
-  const noteCount = await db.notes.count();
-  if (noteCount === 0) {
+  // 4. Seed catatan awal
+  {
     await db.notes.bulkAdd([
       {
         title: 'Landing Page Ideas',
@@ -209,6 +223,8 @@ export async function initializeDefaultData() {
     ]);
   }
 
+  } // end isFreshInstall
+
   // 5. Seed pengaturan default
   const defaults: UserSetting[] = [
     { key: 'dailyFocus', value: 'Finish design project & workout' },
@@ -232,6 +248,8 @@ export async function initializeDefaultData() {
       await db.settings.put(item);
     }
   }
+
+  await db.settings.put({ key: 'seededV1', value: 'true' });
 }
 
 export { db };

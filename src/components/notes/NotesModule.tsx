@@ -18,17 +18,13 @@ import {
   ImagePlus,
 } from 'lucide-react';
 import { db } from '@/lib/db';
+import { normalizeNoteHtml, sanitizeNoteHtml } from '@/lib/security';
+import { nowTimestamp } from '@/lib/dates';
 import type { CategoryItem, NoteItem, PaperSurface } from '@/types/notebook';
 
 interface NotesModuleProps {
   initialNoteId?: number | null;
   initialFilter?: 'all' | 'pinned' | 'favorite' | 'archived';
-}
-
-function normalizeHtmlBody(raw: string): string {
-  if (!raw) return '';
-  if (/<[a-z][\s\S]*>/i.test(raw)) return raw;
-  return raw.replace(/\n/g, '<br>');
 }
 
 function stripHtml(html: string): string {
@@ -98,11 +94,9 @@ export default function NotesModule({
   };
 
   useEffect(() => {
-    setFilterMode(initialFilter);
-  }, [initialFilter]);
-
-  useEffect(() => {
-    loadNotesAndCategories(true);
+    // Load from IndexedDB (external system) on mount / target change.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadNotesAndCategories(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialNoteId]);
 
@@ -110,7 +104,7 @@ export default function NotesModule({
 
   useEffect(() => {
     if (editorRef.current && activeNote) {
-      editorRef.current.innerHTML = normalizeHtmlBody(activeNote.body);
+      editorRef.current.innerHTML = normalizeNoteHtml(activeNote.body);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNote?.id]);
@@ -138,7 +132,7 @@ export default function NotesModule({
   const updateActiveNote = async (patch: Partial<NoteItem>) => {
     if (!activeNote?.id) return;
     setSaveStatus('Menyimpan...');
-    const updatedFields = { ...patch, updatedAt: Date.now() };
+    const updatedFields = { ...patch, updatedAt: nowTimestamp() };
     await db.notes.update(activeNote.id, updatedFields);
     setNotes((prev) =>
       prev.map((n) =>
@@ -150,7 +144,7 @@ export default function NotesModule({
 
   const handleRichInput = () => {
     if (!editorRef.current) return;
-    const html = editorRef.current.innerHTML;
+    const html = sanitizeNoteHtml(editorRef.current.innerHTML);
     updateActiveNote({ body: html });
   };
 

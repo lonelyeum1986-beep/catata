@@ -1,16 +1,17 @@
 {
-  "name": "catata--typescript",
-  "version": "0.1.0",
+  "name": "catata",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.1",
     "dexie": "^4.4.7",
+    "dompurify": "^3.5.1",
     "lucide-react": "^1.75.0",
     "next": "16.4.6",
     "react": "19.3.0",
@@ -19,12 +20,15 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5"
-  }
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "license": "MIT"
 }
